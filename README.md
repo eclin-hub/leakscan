@@ -1,11 +1,16 @@
 # leakscan
 
-A single future price in a feature can turn a losing strategy into a profitable backtest.
-leakscan scans Python ASTs in `.py` and `.ipynb` files without running your code. Python 3.11+, zero runtime dependencies.
+**Does your model already know tomorrow?**
 
-<p align="center">
-  <img src="assets/demo.gif" alt="leakscan demo" width="100%">
-</p>
+Change one test value. If your scaled training data changes too, your backtest has seen the future.
+
+![leakscan demo](assets/demo.gif)
+
+leakscan flags five leakage patterns in Python files and Jupyter notebooks. It reads the AST without running your code.
+
+**Python 3.11+** &nbsp; / &nbsp; **Zero runtime dependencies** &nbsp; / &nbsp; **MIT**
+
+## Scan a project
 
 From the repository root, replace `path/to/code` with a file or directory.
 
@@ -14,9 +19,15 @@ pip install .
 leakscan path/to/code
 ```
 
-## Example
+Directories are scanned recursively for `.py` and `.ipynb` files.
 
-`leakscan examples/leaky_pipeline.py` exits with code 1.
+## The leak is on line 13
+
+In [the leaky example](examples/leaky_pipeline.py#L13), the scaler learns the mean and variance of **every** row. Splitting one line later cannot undo that. [The fix](examples/clean_pipeline.py) fits the scaler on training rows alone and reuses it on the test set.
+
+```sh
+leakscan examples/leaky_pipeline.py
+```
 
 ```text
 examples/leaky_pipeline.py:13  HIGH  LEAK001  .fit_transform() on a transformer before train_test_split in the same scope
@@ -48,31 +59,24 @@ examples/leaky_pipeline.py:29  MED  LEAK005  groupby().transform() uses statisti
 
 | ID | Severity | Pattern | Why it leaks |
 |---|---|---|---|
-| LEAK001 | HIGH | Transformer `fit` or `fit_transform` before `train_test_split` | Held-out rows influence training features. |
-| LEAK002 | HIGH / MED | Negative literal `shift` | Future values enter the current row. A target-like name lowers severity to MED because a forward label may be intentional. |
-| LEAK003 | MED | Backward fill via `bfill`, `backfill` or `fillna` | A later observation replaces an earlier missing value. |
-| LEAK004 | HIGH | `rolling(center=True)` | A centered window can include future rows. |
+| LEAK001 | HIGH | Transformer `fit` or `fit_transform` before `train_test_split` | Test rows influence training features. |
+| LEAK002 | HIGH / MED | Negative literal `shift` | A feature reads future rows. A forward label can be valid, so target-like names get MED. |
+| LEAK003 | MED | `bfill`, `backfill` or backward `fillna` | A later observation fills an earlier gap. |
+| LEAK004 | HIGH | `rolling(center=True)` | The window can extend past prediction time. |
 | LEAK005 | MED | Full-group `transform` with mean, std, min, max, median or rank | Later rows can change earlier statistics or ranks. |
 
-## Usage
+## Check the fix
 
+```console
+$ leakscan examples/clean_pipeline.py
+No leaks found.
 ```
-leakscan <path...> [--format text|json] [--fail-on high|med|none] [--version]
-```
 
-Paths are files or directories. Directories are scanned recursively for `.py` and `.ipynb`; hidden directories, `__pycache__`, `node_modules`, `venv` and `site-packages` are skipped. Paths are printed with `/` on every platform. For notebooks, a finding shows the cell number (1-based position in the notebook, all cell types counted) and the line inside that cell. JSON output has the keys `findings`, `warnings` and `errors`.
-
-| Exit code | Meaning |
-|---|---|
-| `0` | no finding at or above `--fail-on` (default `high`) |
-| `1` | at least one finding at or above `--fail-on` |
-| `2` | usage error, or a file that could not be read or parsed (reported on stderr) |
-
-In a valid `.ipynb`, a cell that cannot be parsed is skipped with a warning on stderr and does not change the exit code. An unreadable `.py` (or a malformed notebook with invalid JSON or missing `cells`) exits `2`. When a scan finds both a leak and an unreadable file, exit code `2` takes precedence over `1`; findings from the readable files are still printed.
+The leaky example exits with `1`. The clean example exits with `0`. By default, only HIGH findings fail the scan. Use `--fail-on med` to include MED findings or `--format json` for machine-readable output. Usage, read and parse errors return `2`.
 
 ## Limitations
 
-- No type resolution. Method names can match unrelated objects. A group may be purely cross-sectional. A clean scan does not establish that a backtest is causal.
-- LEAK001 uses transformer names and source order within a single scope. It ignores control flow. LEAK002 misses computed offsets such as `shift(-k)`.
-- No inter-file analysis. The scanner does not trace data through imports or helper calls.
-- Notebook cells are read in file order. A continuation line starting with modulo `%` is mistaken for IPython magic and can cause the cell to be skipped with a warning.
+- **No type resolution.** Rules match syntax and names. A group can be cross-sectional, a negative shift can build a legitimate target, and custom transformer names can escape detection.
+- **No inter-file analysis.** The scanner does not follow imports or trace calls across files. LEAK001 checks source order within a scope and ignores control flow.
+- **Notebook order matters.** Cells are read in file order. A continuation line beginning with the modulo operator `%` can be mistaken for IPython magic. The cell may be skipped with a warning.
+- **A clean scan covers only these five patterns.** Review time-based joins, feature availability and validation splits separately.
