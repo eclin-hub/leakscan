@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leakscan"
+version = "1.0.0"
+description = "Static detection of temporal leakage (look-ahead bias, data leakage) in Python files and notebooks."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["data-leakage", "look-ahead-bias", "static-analysis", "machine-learning", "time-series"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+leakscan = "leakscan.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
