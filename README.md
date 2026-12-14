@@ -1,14 +1,24 @@
 # leakscan
 
-Static detection of temporal leakage (look-ahead bias, data leakage) in `.py` files and `.ipynb` notebooks. Standard library only, Python 3.11+.
+A single future price in a feature can turn a losing strategy into a profitable backtest.
+leakscan scans Python ASTs in `.py` and `.ipynb` files without running your code. Python 3.11+, zero runtime dependencies.
 
-```
-pip install . && leakscan examples/leaky_pipeline.py
+<p align="center">
+  <img src="assets/demo.gif" alt="leakscan demo" width="100%">
+</p>
+
+From the repository root, replace `path/to/code` with a file or directory.
+
+```sh
+pip install .
+leakscan path/to/code
 ```
 
-Output (exit code `1`):
+## Example
 
-```
+`leakscan examples/leaky_pipeline.py` exits with code 1.
+
+```text
 examples/leaky_pipeline.py:13  HIGH  LEAK001  .fit_transform() on a transformer before train_test_split in the same scope
     | X_scaled = scaler.fit_transform(X)
     fix: Split first with train_test_split, then fit on the training set only (or wrap the transformer in a Pipeline).
@@ -34,7 +44,15 @@ examples/leaky_pipeline.py:29  MED  LEAK005  groupby().transform() uses statisti
 7 finding(s): 3 HIGH, 4 MED
 ```
 
-`leakscan examples/clean_pipeline.py` prints `No leaks found.` and exits `0`.
+## Rules
+
+| ID | Severity | Pattern | Why it leaks |
+|---|---|---|---|
+| LEAK001 | HIGH | Transformer `fit` or `fit_transform` before `train_test_split` | Held-out rows influence training features. |
+| LEAK002 | HIGH / MED | Negative literal `shift` | Future values enter the current row. A target-like name lowers severity to MED because a forward label may be intentional. |
+| LEAK003 | MED | Backward fill via `bfill`, `backfill` or `fillna` | A later observation replaces an earlier missing value. |
+| LEAK004 | HIGH | `rolling(center=True)` | A centered window can include future rows. |
+| LEAK005 | MED | Full-group `transform` with mean, std, min, max, median or rank | Later rows can change earlier statistics or ranks. |
 
 ## Usage
 
@@ -52,32 +70,9 @@ Paths are files or directories. Directories are scanned recursively for `.py` an
 
 In a valid `.ipynb`, a cell that cannot be parsed is skipped with a warning on stderr and does not change the exit code. An unreadable `.py` (or a malformed notebook with invalid JSON or missing `cells`) exits `2`. When a scan finds both a leak and an unreadable file, exit code `2` takes precedence over `1`; findings from the readable files are still printed.
 
-## Rules
-
-| ID | Severity | Pattern | Why it leaks |
-|---|---|---|---|
-| `LEAK001` | HIGH | `.fit()` / `.fit_transform()` on a scaler, imputer, encoder or vectorizer before `train_test_split` in the same scope. `Pipeline`, `make_pipeline` and `ColumnTransformer` are ignored. | Test-set statistics (mean, vocabulary, categories) shape the training features. |
-| `LEAK002` | HIGH; MED if assigned to a target-like name | `.shift(-k)` with a positive integer literal `k`. Target-like names: `y`, `target`, `label`, `y_*`, `target_*`, `*_target`, `label_*`, `*_label` (case-insensitive), as a variable, `df["..."]` or `df.attr`. | Each row receives values from `k` steps in the future. Building the prediction target this way is normal; using it as a feature is a leak. |
-| `LEAK003` | MED | `.bfill()`, `.backfill()`, `.fillna(method="bfill")`, `.fillna(method="backfill")` | Missing values are filled with later observations. |
-| `LEAK004` | HIGH | `.rolling(..., center=True)` | The window includes rows after the current one. |
-| `LEAK005` | MED | `.groupby(...).transform(...)` with `mean`, `std`, `min`, `max`, `median` or `rank` (string, numpy/builtin function, or a lambda calling one), without `rolling` / `expanding` / `ewm` | The group statistic is computed over the whole group, future rows included. |
-
-## Tests
-
-```
-python -m unittest -v
-```
-
 ## Limitations
 
-- Static analysis without type resolution. leakscan does not know what an object is: it matches method names and syntax. It cannot tell whether a DataFrame is temporal, so `LEAK003` and `LEAK005` can fire on non-temporal data, and a leak behind an unrecognised name is missed.
-- `LEAK001` recognises transformers by class name (`*Scaler`, `*Imputer`, `*Encoder`, `*Vectorizer`) or by a variable or attribute name containing `scaler`, `imputer`, `encoder` or `vectorizer`. Other transformers are not checked, and a model whose name contains one of these words (for example `encoder_model.fit`) can be flagged by mistake. It compares source positions within one function or module and ignores control flow; a fit and a split in different functions are not related.
-- `LEAK002` only sees literal integers: `shift(-k)` with a variable `k` is ignored. The HIGH/MED split depends on the assigned name only.
-- No inter-file analysis: imports, helper functions and calls into other modules are not followed.
-- Other leakage causes (target encoding, feature selection on the full set, non-temporal cross-validation, joins on future data) are out of scope.
-- Notebooks: cells are analysed as one namespace in file order, not execution order. Lines starting with `%` or `!` are replaced by `pass` and `%%` cells are skipped. A continuation line that starts with `%` (a modulo operator) is mistaken for a magic and the cell is skipped with a warning.
-- No suppression comments and no configuration file.
-
-## License
-
-MIT
+- No type resolution. Method names can match unrelated objects. A group may be purely cross-sectional. A clean scan does not establish that a backtest is causal.
+- LEAK001 uses transformer names and source order within a single scope. It ignores control flow. LEAK002 misses computed offsets such as `shift(-k)`.
+- No inter-file analysis. The scanner does not trace data through imports or helper calls.
+- Notebook cells are read in file order. A continuation line starting with modulo `%` is mistaken for IPython magic and can cause the cell to be skipped with a warning.
