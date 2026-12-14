@@ -4,9 +4,11 @@
 
 **Python 3.11+** · **Zero runtime dependencies** · [MIT](LICENSE) · [Five rules](#rules) · [Limitations](#limitations)
 
-![Fitting on training values 10, 12, 14 and test value 100 gives a mean of 34. Fitting on training data alone gives 12.](assets/scaler.png)
+![Fitting on training values 10, 12, 14 and test value 100 gives a mean of 34. Fitting on training data alone gives 12.](assets/demo.gif)
 
-In [line 13 of the example](examples/leaky_pipeline.py#L13), the scaler learns from every row. Splitting one line later leaves the test set baked into your training features.
+The test value moves between 12 and 100. The correct training mean stays at **12**. [Static diagram](assets/scaler.png)
+
+On [line 13 of the example](examples/leaky_pipeline.py#L13), the scaler learns from every row. Splitting one line later leaves the test set baked into your training features.
 
 ## Try it
 
@@ -80,7 +82,9 @@ leakscan path/to/code
 leakscan path/to/code --format json --fail-on med
 ```
 
-Directories are scanned recursively for `.py` and `.ipynb` files. The default threshold is HIGH. Use `--fail-on med` to include MED findings in the exit status.
+Directories are scanned recursively for `.py` and `.ipynb` files. The default threshold is **HIGH**.
+
+**CI example:** If `target = close.shift(-5)` is the only finding, leakscan reports `LEAK002 MED` and exits with `0`. Add `--fail-on med` and the same scan exits with `1`.
 
 | Exit | Meaning |
 |---|---|
@@ -98,7 +102,7 @@ Directories are scanned recursively for `.py` and `.ipynb` files. The default th
 | LEAK004 | HIGH | `rolling(center=True)` | The window can extend past prediction time. |
 | LEAK005 | MED | Full-group `transform` with mean, std, min, max, median or rank | Later rows can change earlier statistics or ranks. |
 
-**Why flag a forward label?** A negative shift can be intentional in a target. Compare [line 17](examples/leaky_pipeline.py#L17) with [line 19](examples/leaky_pipeline.py#L19). The first builds a label. The second puts tomorrow's closing price in today's row.
+**Why flag a forward label?** On [line 17](examples/leaky_pipeline.py#L17), `df["target"] = df["close"].shift(-5)` may be a valid label (**MED**). On [line 19](examples/leaky_pipeline.py#L19), `df["next_close"] = df["close"].shift(-1)` puts tomorrow’s close in today’s row (**HIGH**). LEAK002 uses the assigned name as a hint. It cannot verify how you use the column.
 
 ## Limitations
 
