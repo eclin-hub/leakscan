@@ -1,12 +1,8 @@
 # leakscan
 
-**Does your model already know tomorrow?**
+**Catch tomorrow's data in today's features.**
 
-Change one test value. If your scaled training data changes too, your backtest has seen the future.
-
-![leakscan demo](assets/demo.gif)
-
-leakscan flags five leakage patterns in Python files and Jupyter notebooks. It reads the AST without running your code.
+leakscan checks Python files and Jupyter notebooks for five common data leakage patterns. It reads your code without running it and points to the exact line with a suggested fix.
 
 **Python 3.11+** &nbsp; / &nbsp; **Zero runtime dependencies** &nbsp; / &nbsp; **MIT**
 
@@ -80,3 +76,9 @@ The leaky example exits with `1`. The clean example exits with `0`. By default, 
 - **No inter-file analysis.** The scanner does not follow imports or trace calls across files. LEAK001 checks source order within a scope and ignores control flow.
 - **Notebook order matters.** Cells are read in file order. A continuation line beginning with the modulo operator `%` can be mistaken for IPython magic. The cell may be skipped with a warning.
 - **A clean scan covers only these five patterns.** Review time-based joins, feature availability and validation splits separately.
+
+## Watch the fix in 17 seconds
+
+Watch which rows the scaler learns from. Before the fix, `fit` spans both sets. After the split, only training rows determine the mean and scale.
+
+![Before and after LEAK001: fit the scaler on training rows only, then transform the test set](assets/demo.gif)
