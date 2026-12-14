@@ -77,8 +77,8 @@ The leaky example exits with `1`. The clean example exits with `0`. By default, 
 - **Notebook order matters.** Cells are read in file order. A continuation line beginning with the modulo operator `%` can be mistaken for IPython magic. The cell may be skipped with a warning.
 - **A clean scan covers only these five patterns.** Review time-based joins, feature availability and validation splits separately.
 
-## Watch the fix in 17 seconds
+## Watch the scan
 
-Watch which rows the scaler learns from. Before the fix, `fit` spans both sets. After the split, only training rows determine the mean and scale.
+In the demo, `shift(-1)` puts tomorrow's closing price in today's feature row. Run both commands from the [examples directory](examples/) to compare the two pipelines.
 
-![Before and after LEAK001: fit the scaler on training rows only, then transform the test set](assets/demo.gif)
+![leakscan flags next_close on line 19, then scans the clean example](assets/demo.gif)
