@@ -1,29 +1,31 @@
 # leakscan
 
-**Catch tomorrow's data in today's features.**
+**Catch data leakage before you train.** Scan Python files and Jupyter notebooks for look-ahead bias and train/test leakage. Get the line number, the reason and a suggested fix without running your code.
 
-leakscan checks Python files and Jupyter notebooks for five common data leakage patterns. It reads your code without running it and points to the exact line with a suggested fix.
+**Python 3.11+** · **Zero runtime dependencies** · [MIT](LICENSE) · [Five rules](#rules) · [Limitations](#limitations)
 
-**Python 3.11+** &nbsp; / &nbsp; **Zero runtime dependencies** &nbsp; / &nbsp; **MIT**
+![Fitting on training values 10, 12, 14 and test value 100 gives a mean of 34. Fitting on training data alone gives 12.](assets/scaler.png)
 
-## Scan a project
+In [line 13 of the example](examples/leaky_pipeline.py#L13), the scaler learns from every row. Splitting one line later leaves the test set baked into your training features.
 
-From the repository root, replace `path/to/code` with a file or directory.
+## Try it
 
 ```sh
+git clone https://github.com/eclin-hub/leakscan.git
+cd leakscan
 pip install .
-leakscan path/to/code
-```
-
-Directories are scanned recursively for `.py` and `.ipynb` files.
-
-## The leak is on line 13
-
-In [the leaky example](examples/leaky_pipeline.py#L13), the scaler learns the mean and variance of **every** row. Splitting one line later cannot undo that. [The fix](examples/clean_pipeline.py) fits the scaler on training rows alone and reuses it on the test set.
-
-```sh
 leakscan examples/leaky_pipeline.py
 ```
+
+The first of seven findings points to the scaler.
+
+```text
+examples/leaky_pipeline.py:13  HIGH  LEAK001  .fit_transform() on a transformer before train_test_split in the same scope
+    | X_scaled = scaler.fit_transform(X)
+```
+
+<details>
+<summary>Full CLI output · 3 HIGH · 4 MED</summary>
 
 ```text
 examples/leaky_pipeline.py:13  HIGH  LEAK001  .fit_transform() on a transformer before train_test_split in the same scope
@@ -51,6 +53,41 @@ examples/leaky_pipeline.py:29  MED  LEAK005  groupby().transform() uses statisti
 7 finding(s): 3 HIGH, 4 MED
 ```
 
+</details>
+
+## Fix the split
+
+Split first. Fit on training rows, then reuse the same scaler on the test set.
+
+```python
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, shuffle=False)
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+```
+
+[Compare the corrected pipeline](examples/clean_pipeline.py) and run the scan again.
+
+```console
+$ leakscan examples/clean_pipeline.py
+No leaks found.
+```
+
+## Scan your project
+
+```sh
+leakscan path/to/code
+leakscan path/to/code --format json --fail-on med
+```
+
+Directories are scanned recursively for `.py` and `.ipynb` files. The default threshold is HIGH. Use `--fail-on med` to include MED findings in the exit status.
+
+| Exit | Meaning |
+|---|---|
+| 0 | No findings at or above the threshold |
+| 1 | At least one finding at or above the threshold |
+| 2 | Usage, read or parse error |
+
 ## Rules
 
 | ID | Severity | Pattern | Why it leaks |
@@ -61,14 +98,7 @@ examples/leaky_pipeline.py:29  MED  LEAK005  groupby().transform() uses statisti
 | LEAK004 | HIGH | `rolling(center=True)` | The window can extend past prediction time. |
 | LEAK005 | MED | Full-group `transform` with mean, std, min, max, median or rank | Later rows can change earlier statistics or ranks. |
 
-## Check the fix
-
-```console
-$ leakscan examples/clean_pipeline.py
-No leaks found.
-```
-
-The leaky example exits with `1`. The clean example exits with `0`. By default, only HIGH findings fail the scan. Use `--fail-on med` to include MED findings or `--format json` for machine-readable output. Usage, read and parse errors return `2`.
+**Why flag a forward label?** A negative shift can be intentional in a target. Compare [line 17](examples/leaky_pipeline.py#L17) with [line 19](examples/leaky_pipeline.py#L19). The first builds a label. The second puts tomorrow's closing price in today's row.
 
 ## Limitations
 
@@ -76,9 +106,3 @@ The leaky example exits with `1`. The clean example exits with `0`. By default, 
 - **No inter-file analysis.** The scanner does not follow imports or trace calls across files. LEAK001 checks source order within a scope and ignores control flow.
 - **Notebook order matters.** Cells are read in file order. A continuation line beginning with the modulo operator `%` can be mistaken for IPython magic. The cell may be skipped with a warning.
 - **A clean scan covers only these five patterns.** Review time-based joins, feature availability and validation splits separately.
-
-## Watch the scan
-
-In the demo, `shift(-1)` puts tomorrow's closing price in today's feature row. Run both commands from the [examples directory](examples/) to compare the two pipelines.
-
-![leakscan flags next_close on line 19, then scans the clean example](assets/demo.gif)
